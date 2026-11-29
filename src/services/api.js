@@ -3,6 +3,7 @@
 // Assim, se a API mudar, só este arquivo precisa ser alterado.
 
 import { lerLocal, gravarLocal } from "./armazenamento.js";
+import { precisaRenovar, renovarToken, token as tokenAtual } from "../composables/useConta.js";
 
 // Troque o sufixo se o formato salvo das questões mudar: força um novo download.
 // A cópia de cada concurso fica em "<prefixo>:<idDoConcurso>".
@@ -163,6 +164,21 @@ async function enviarJson(url, corpo, token) {
 export const entrar = (nome, senha) => enviarJson(`${CONTAS_URL}/auth/login`, { nome, senha });
 export const cadastrar = (nome, senha) => enviarJson(`${CONTAS_URL}/auth/cadastro`, { nome, senha });
 
+// Quem usa o app com frequência não é mandado para o login: perto de vencer, o token é
+// trocado por um novo na contas-api. Uma tentativa por hora no máximo; sem internet, fica
+// para depois. Como a sessão do web é comum, a renovação vale também para o Listas e o Fatura.
+let ultimaRenovacao = 0;
+function renovarSePreciso(usado) {
+  if (!precisaRenovar() || Date.now() - ultimaRenovacao < 60 * 60_000) return;
+  ultimaRenovacao = Date.now();
+  enviarJson(`${CONTAS_URL}/auth/renovar`, {}, usado)
+    .then((r) => r?.token && tokenAtual.value === usado && renovarToken(r.token))
+    .catch(() => {}); // um 401 aqui não encerra a sessão: quem decide é a próxima sincronização
+}
+
 /** POST /historico/:concurso { lote } -> { questoes, zeradoEm } */
-export const enviarHistorico = (idConcurso, corpo, token) =>
-  enviarJson(`${API_URL}/historico/${encodeURIComponent(idConcurso)}`, corpo, token);
+export async function enviarHistorico(idConcurso, corpo, token) {
+  const dados = await enviarJson(`${API_URL}/historico/${encodeURIComponent(idConcurso)}`, corpo, token);
+  if (token === tokenAtual.value) renovarSePreciso(token);
+  return dados;
+}
