@@ -2,15 +2,18 @@
 // Os componentes só exibem dados e avisam o que o usuário fez;
 // quem decide o que acontece em seguida é este arquivo.
 
-import { ref, computed } from "vue";
-import { buscarConcursos, carregarQuestoes, buscarConteudo } from "../services/api.js";
+import { ref, computed, watch } from "vue";
+import { buscarConcursos, carregarQuestoes, buscarConteudo, enviarHistorico } from "../services/api.js";
 import { lerLocal, gravarLocal } from "../services/armazenamento.js";
 import {
   lerHistorico,
   registrarResposta,
   limparHistorico,
   migrarDadosAntigos,
+  contarPendentes,
+  sincronizarHistorico,
 } from "../services/historico.js";
+import { encerrarSessao, token, usuario } from "./useConta.js";
 import {
   montarSimulado,
   pertenceAo,
@@ -19,6 +22,9 @@ import {
 } from "../services/selecao.js";
 
 const CHAVE_CONCURSO = "concurso-atual";
+
+// Espera depois de uma resposta antes de sincronizar: várias respostas seguidas vão num lote só.
+const ESPERA_SINCRONIZACAO_MS = 5000;
 
 /** Filtro especial: o simulado com a composição da prova (concurso.distribuicao). */
 export const ID_SIMULADO = "simulado";
@@ -59,8 +65,14 @@ export function useQuestionario() {
   const topicos = ref([]); // lista plana do conteudo.json do concurso
   const topicosPorId = ref(new Map());
 
-  // Questões do concurso já respondidas neste navegador: { id: { vezes, acertos, ultima } }
+  // Questões do concurso já respondidas: { id: { vezes, acertos, ultima } }.
+  // Sem login, as deste navegador; com login, as da conta (sincronizadas com o celular).
   const historico = ref({});
+
+  // Sincronização do histórico com a conta:
+  //   estado: "desligada" (sem login) | "sincronizando" | "em-dia" | "pendente" (sem conexão) | "erro"
+  const sincronizacao = ref({ estado: "desligada", pendentes: 0, mensagem: "" });
+  let temporizadorSincronizacao = null;
 
   // Quantas questões da sessão já tinham sido respondidas quando ela começou.
   const respondidasNaSessao = ref(0);
@@ -185,10 +197,11 @@ export function useQuestionario() {
       topicos.value = conteudo;
       topicosPorId.value = new Map(conteudo.map((t) => [t.id, t]));
       todasQuestoes.value = listaQuestoes;
-      historico.value = lerHistorico(escolhido.id);
+      historico.value = lerHistorico(escolhido.id, usuario.value?.id);
       filtroAtual.value = null;
 
       etapa.value = "escolhendo";
+      sincronizarAgora();
     } catch (erro) {
       if (meuCarregamento === carregamentoAtual) mostrarErro(erro);
     }
@@ -221,8 +234,10 @@ export function useQuestionario() {
       concurso.value.id,
       historico.value,
       questaoAtual.value.id,
-      acertou.value
+      acertou.value,
+      usuario.value?.id
     );
+    agendarSincronizacao();
 
     etapa.value = "corrigida";
   }
@@ -298,10 +313,62 @@ export function useQuestionario() {
     if (podeTrocarConcurso.value) etapa.value = "escolhendo-concurso";
   }
 
-  /** Esquece quais questões do concurso já foram respondidas neste navegador. */
+  /** Esquece quais questões do concurso já foram respondidas (com login, em todos os aparelhos). */
   function apagarHistorico() {
-    historico.value = limparHistorico(concurso.value.id);
+    historico.value = limparHistorico(concurso.value.id, usuario.value?.id);
+    sincronizarAgora();
   }
+
+  /**
+   * Envia as respostas pendentes e traz as dadas em outros aparelhos.
+   * Sem login (ou sem concurso aberto) não faz nada. Sem conexão, as respostas
+   * ficam na fila e saem na próxima tentativa.
+   */
+  async function sincronizarAgora() {
+    clearTimeout(temporizadorSincronizacao);
+    const conta = usuario.value;
+    const idConcurso = concurso.value?.id;
+    if (!conta || !idConcurso) {
+      sincronizacao.value = { estado: "desligada", pendentes: 0, mensagem: "" };
+      return;
+    }
+    sincronizacao.value = { ...sincronizacao.value, estado: "sincronizando" };
+    const tokenUsado = token.value;
+    let estado = "em-dia";
+    let mensagem = "";
+    try {
+      const atualizado = await sincronizarHistorico(idConcurso, conta.id, (corpo) =>
+        enviarHistorico(idConcurso, corpo, tokenUsado)
+      );
+      // Ignora o resultado se, no meio do caminho, trocou o concurso ou a conta.
+      if (concurso.value?.id === idConcurso && usuario.value?.id === conta.id) historico.value = atualizado;
+    } catch (erro) {
+      if (erro.status === 401) {
+        if (token.value === tokenUsado) encerrarSessao(); // o watch abaixo atualiza a tela
+        return;
+      }
+      estado = erro.status === 0 ? "pendente" : "erro";
+      mensagem = erro.message;
+    }
+    if (concurso.value?.id === idConcurso && usuario.value?.id === conta.id) {
+      sincronizacao.value = { estado, pendentes: contarPendentes(idConcurso, conta.id), mensagem };
+    }
+  }
+
+  function agendarSincronizacao() {
+    if (!usuario.value) return;
+    clearTimeout(temporizadorSincronizacao);
+    temporizadorSincronizacao = setTimeout(sincronizarAgora, ESPERA_SINCRONIZACAO_MS);
+  }
+
+  // Entrou ou saiu da conta (aqui ou em outro app web): troca o histórico exibido.
+  watch(
+    () => usuario.value?.id ?? null,
+    (id) => {
+      if (concurso.value && todasQuestoes.value.length > 0) historico.value = lerHistorico(concurso.value.id, id);
+      sincronizarAgora();
+    }
+  );
 
   function mostrarErro(erro) {
     mensagemErro.value = erro.message;
@@ -370,6 +437,8 @@ export function useQuestionario() {
     trocarDisciplina,
     trocarConcurso,
     apagarHistorico,
+    sincronizacao,
+    sincronizarAgora,
     abrirImpressao,
     sortearCaderno,
   };

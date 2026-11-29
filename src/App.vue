@@ -9,6 +9,8 @@ import PlacarSessao from "./components/PlacarSessao.vue";
 import QuestaoItem from "./components/QuestaoItem.vue";
 import CriticaQuestao from "./components/CriticaQuestao.vue";
 import CadernoImpressao from "./components/CadernoImpressao.vue";
+import TelaConta from "./components/TelaConta.vue";
+import { usuario } from "./composables/useConta.js";
 
 const {
   etapa,
@@ -45,6 +47,8 @@ const {
   trocarDisciplina,
   trocarConcurso,
   apagarHistorico,
+  sincronizacao,
+  sincronizarAgora,
   abrirImpressao,
   sortearCaderno,
 } = useQuestionario();
@@ -52,6 +56,16 @@ const {
 // Tela inicial do concurso: "responder" na tela ou "imprimir" um caderno.
 // Fica aqui para não voltar a "responder" a cada caderno impresso.
 const modoEscolha = ref("responder");
+
+// Tela da conta, por cima de qualquer etapa (ao voltar, a etapa continua onde estava).
+const contaAberta = ref(false);
+
+const rotuloConta = computed(() => {
+  if (!usuario.value) return "Entrar";
+  const { estado } = sincronizacao.value;
+  const marca = estado === "pendente" || estado === "erro" ? " ⚠" : "";
+  return usuario.value.nome + marca;
+});
 
 // O placar só faz sentido durante uma sessão (e no resultado final).
 const emSessao = computed(() =>
@@ -62,6 +76,7 @@ const multiplaEscolha = computed(() => (questaoAtual.value?.alternativas?.length
 
 // Atalhos de teclado: C = Certo e E = Errado (ou A, B, C... = alternativa), Enter = próxima.
 function aoPressionarTecla(evento) {
+  if (contaAberta.value) return; // digitando usuário e senha
   if (evento.ctrlKey || evento.metaKey || evento.altKey) return; // não atrapalha atalhos do navegador
   const tecla = evento.key.toLowerCase();
 
@@ -77,14 +92,23 @@ function aoPressionarTecla(evento) {
   }
 }
 
+// Volta da internet ou volta para a aba: tenta enviar o que ficou na fila.
+function aoVoltar() {
+  if (document.visibilityState === "visible") sincronizarAgora();
+}
+
 onMounted(() => {
   carregar();
   window.addEventListener("keydown", aoPressionarTecla);
+  window.addEventListener("online", sincronizarAgora);
+  document.addEventListener("visibilitychange", aoVoltar);
 });
 
 // Sempre remova os ouvintes globais ao desmontar o componente.
 onUnmounted(() => {
   window.removeEventListener("keydown", aoPressionarTecla);
+  window.removeEventListener("online", sincronizarAgora);
+  document.removeEventListener("visibilitychange", aoVoltar);
 });
 </script>
 
@@ -97,16 +121,34 @@ onUnmounted(() => {
           {{ concurso.nome }}
         </p>
       </div>
-      <PlacarSessao
-        v-if="emSessao"
-        :acertos="acertos"
-        :erros="erros"
-      />
+      <div class="lado-direito">
+        <PlacarSessao
+          v-if="emSessao && !contaAberta"
+          :acertos="acertos"
+          :erros="erros"
+        />
+        <button
+          v-if="!contaAberta"
+          type="button"
+          class="botao-secundario botao-conta"
+          :title="usuario ? 'Conta e sincronização' : 'Entrar para sincronizar o progresso'"
+          @click="contaAberta = true"
+        >
+          {{ rotuloConta }}
+        </button>
+      </div>
     </header>
+
+    <TelaConta
+      v-if="contaAberta"
+      :sincronizacao="sincronizacao"
+      @voltar="contaAberta = false"
+      @sincronizar="sincronizarAgora"
+    />
 
     <!-- Cada bloco abaixo corresponde a uma etapa do questionário -->
 
-    <p v-if="etapa === 'carregando'" class="aviso">Carregando questões…</p>
+    <p v-else-if="etapa === 'carregando'" class="aviso">Carregando questões…</p>
 
     <section v-else-if="etapa === 'erro'" class="aviso erro">
       <p>Não foi possível carregar as questões.</p>

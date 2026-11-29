@@ -453,3 +453,21 @@ kbd {
   }
   .caderno-gabarito { margin-top: 0; padding-top: 0; border-top: none; }
 }
+
+/* ---------- Conta ---------- */
+.lado-direito { display: flex; align-items: center; gap: 16px; }
+.botao-conta { padding: 6px 10px; }
+.conta h2 { margin: 0 0 8px; font-size: 1.15rem; }
+.formulario { display: grid; gap: 12px; margin-top: 12px; }
+.campo { display: grid; gap: 4px; font-size: 0.9rem; }
+.campo input {
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  background: var(--fundo);
+  color: var(--texto);
+}
+.campo input:focus { outline: 2px solid var(--destaque); outline-offset: 1px; }
+.marcar { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; }
+.texto-erro { color: var(--errado); margin: 0; }
