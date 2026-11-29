@@ -10,6 +10,15 @@
   --certo-fundo: #e6f4ea;
   --errado: #b3261e;
   --errado-fundo: #fbe9e7;
+  /* Barra superior e tela de login: mesmo padrão do listas e do fatura, nas cores do Questões. */
+  --altura-barra: 56px;
+  --largura: 760px;
+  --superficie-2: #e9edf6;
+  --sobre-destaque: #ffffff;
+  --barra: #2f5bd3;
+  --sobre-barra: #ffffff;
+  --botao-barra: rgb(255 255 255 / 0.14);
+  --botao-barra-ativo: rgb(255 255 255 / 0.26);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   line-height: 1.55;
   color: var(--texto);
@@ -28,6 +37,12 @@
     --certo-fundo: #16301f;
     --errado: #ff8a80;
     --errado-fundo: #3a1a18;
+    --superficie-2: #262a33;
+    --sobre-destaque: #0b1a45;
+    --barra: #1d2129;
+    --sobre-barra: #d8e2ff;
+    --botao-barra: rgb(255 255 255 / 0.07);
+    --botao-barra-ativo: rgb(255 255 255 / 0.16);
   }
 }
 
@@ -454,20 +469,176 @@ kbd {
   .caderno-gabarito { margin-top: 0; padding-top: 0; border-top: none; }
 }
 
-/* ---------- Conta ---------- */
-.lado-direito { display: flex; align-items: center; gap: 16px; }
-.botao-conta { padding: 6px 10px; }
-.conta h2 { margin: 0 0 8px; font-size: 1.15rem; }
-.formulario { display: grid; gap: 12px; margin-top: 12px; }
-.campo { display: grid; gap: 4px; font-size: 0.9rem; }
-.campo input {
-  font: inherit;
-  padding: 8px 10px;
+/* ---------- Barra superior (padrão do listas e do fatura) ---------- */
+.barra {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: calc(var(--altura-barra) + env(safe-area-inset-top));
+  /* Em telas largas, alinha à coluna de conteúdo. */
+  --recuo-largo: calc((100% - var(--largura)) / 2);
+  padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right), var(--recuo-largo)) 0
+    max(16px, env(safe-area-inset-left), var(--recuo-largo));
+  background: var(--barra);
+  color: var(--sobre-barra);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+}
+.titulo-barra {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.barra :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.acoes-barra { display: flex; gap: 2px; }
+.reticencias { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.icone { width: 24px; height: 24px; flex: none; fill: currentColor; }
+
+.botao-icone {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+}
+.botao-icone:hover { background: var(--superficie-2); }
+.barra .botao-icone:hover { background: var(--botao-barra); }
+.barra .botao-icone:active { background: var(--botao-barra-ativo); }
+
+.chip-offline {
+  flex: none;
+  margin-left: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--botao-barra-ativo);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Indicador de sincronização: o espaço fica reservado para o título não "pular". */
+.carregando {
+  width: 22px;
+  height: 22px;
+  margin: 0 6px;
+  flex: none;
+  border: 2.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.carregando.visivel { opacity: 0.9; animation: girar 0.8s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }
+
+/* O conteúdo começa abaixo da barra fixa. */
+.pagina { padding-top: calc(var(--altura-barra) + env(safe-area-inset-top) + 20px); }
+.cabecalho .nome-concurso { margin: 0; color: var(--texto-suave); font-size: 0.95rem; }
+
+/* ---------- Tela de login (padrão do listas e do fatura) ---------- */
+.tela-login .cartao {
+  margin-bottom: 16px;
+  padding: 20px;
   border: 1px solid var(--borda);
-  border-radius: 8px;
-  background: var(--fundo);
+  border-radius: 16px;
+  background: var(--superficie);
+}
+.tela-login .titulo-cartao { margin: 0 0 16px; font-size: 20px; font-weight: 600; }
+.tela-login .formulario { display: flex; flex-direction: column; gap: 14px; }
+.tela-login .campo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--texto-suave);
+}
+.tela-login input[type="text"],
+.tela-login input[type="password"] {
+  width: 100%;
+  height: 48px;
+  padding: 0 16px;
+  border: 2px solid var(--borda);
+  border-radius: 12px;
+  background: var(--superficie-2);
+  color: var(--texto);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 400;
+  outline: none;
+}
+.tela-login input:focus { border-color: var(--destaque); }
+.tela-login .campo-com-botao { position: relative; display: block; }
+.tela-login .campo-com-botao input { padding-right: 52px; }
+.tela-login .campo-com-botao .botao-icone { position: absolute; top: 2px; right: 2px; color: var(--texto-suave); }
+.tela-login .dica { margin: -4px 0 0; font-size: 13px; color: var(--texto-suave); }
+
+.botao-pilula {
+  height: 48px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 24px;
+  font-weight: 600;
   color: var(--texto);
 }
-.campo input:focus { outline: 2px solid var(--destaque); outline-offset: 1px; }
-.marcar { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; }
-.texto-erro { color: var(--errado); margin: 0; }
+.botao-pilula:disabled { opacity: 0.38; }
+.botao-pilula.principal { background: var(--destaque); color: var(--sobre-destaque); }
+.botao-pilula.secundario { background: var(--superficie-2); }
+.botao-pilula.secundario:hover { background: var(--borda); }
+.botao-pilula.texto { background: none; color: var(--destaque); }
+.botao-pilula.texto:hover { background: var(--superficie-2); }
+
+.tela-login .informativo { display: flex; gap: 16px; align-items: flex-start; color: var(--texto-suave); }
+.tela-login .informativo p { margin: 0; }
+.icone-grande { width: 40px; height: 40px; color: var(--destaque); }
+
+/* ---------- Aviso no rodapé (padrão do listas e do fatura) ---------- */
+.aviso-rodape {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 20;
+  width: max-content;
+  max-width: min(560px, calc(100% - 32px));
+  margin: 0;
+  padding: 14px 20px;
+  border-radius: 12px;
+  background: #2b2f36;
+  color: #eef0f4;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.3);
+  transform: translateX(-50%);
+}
+.aviso-rodape.erro { background: #93000a; color: #ffdad6; }
+.aviso-rodape-enter-active,
+.aviso-rodape-leave-active { transition: opacity 0.2s, transform 0.2s; }
+.aviso-rodape-enter-from,
+.aviso-rodape-leave-to { opacity: 0; transform: translate(-50%, 12px); }
+@media (prefers-reduced-motion: reduce) {
+  .carregando.visivel { animation-duration: 2s; }
+  .aviso-rodape-enter-active,
+  .aviso-rodape-leave-active { transition: none; }
+}
+@media print {
+  .pagina { padding-top: 0; }
+}

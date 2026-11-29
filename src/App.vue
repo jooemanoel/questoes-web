@@ -1,6 +1,6 @@
 <script setup>
 // Componente raiz: liga o estado (composable) aos componentes de tela.
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { MAXIMO_NO_CADERNO, useQuestionario } from "./composables/useQuestionario.js";
 import { letra } from "./services/api.js";
 import EscolhaConcurso from "./components/EscolhaConcurso.vue";
@@ -9,8 +9,10 @@ import PlacarSessao from "./components/PlacarSessao.vue";
 import QuestaoItem from "./components/QuestaoItem.vue";
 import CriticaQuestao from "./components/CriticaQuestao.vue";
 import CadernoImpressao from "./components/CadernoImpressao.vue";
-import TelaConta from "./components/TelaConta.vue";
-import { usuario } from "./composables/useConta.js";
+import BarraSuperior from "./components/BarraSuperior.vue";
+import TelaLogin from "./components/TelaLogin.vue";
+import { encerrarSessao, usuario } from "./composables/useConta.js";
+import { aviso, avisar } from "./composables/useAviso.js";
 
 const {
   etapa,
@@ -57,15 +59,28 @@ const {
 // Fica aqui para não voltar a "responder" a cada caderno impresso.
 const modoEscolha = ref("responder");
 
-// Tela da conta, por cima de qualquer etapa (ao voltar, a etapa continua onde estava).
-const contaAberta = ref(false);
+// Tela de login, por cima de qualquer etapa (ao fechar, a etapa continua onde estava).
+// O login é opcional: sem conta, o histórico fica só neste navegador.
+const entrando = ref(false);
 
-const rotuloConta = computed(() => {
-  if (!usuario.value) return "Entrar";
-  const { estado } = sincronizacao.value;
-  const marca = estado === "pendente" || estado === "erro" ? " ⚠" : "";
-  return usuario.value.nome + marca;
+// Entrou (aqui ou em outro app web): fecha a tela de login.
+watch(usuario, (atual) => {
+  if (atual) entrando.value = false;
 });
+
+// Erro de sincronização (que não seja falta de internet): avisa no rodapé.
+watch(
+  () => sincronizacao.value.estado,
+  (estado) => {
+    if (estado === "erro") avisar(`Não foi possível sincronizar: ${sincronizacao.value.mensagem}`, "erro");
+  }
+);
+
+// As respostas ainda não enviadas ficam guardadas na conta, neste aparelho, e saem no
+// próximo login: sair não perde nada.
+function sair() {
+  encerrarSessao();
+}
 
 // O placar só faz sentido durante uma sessão (e no resultado final).
 const emSessao = computed(() =>
@@ -76,7 +91,7 @@ const multiplaEscolha = computed(() => (questaoAtual.value?.alternativas?.length
 
 // Atalhos de teclado: C = Certo e E = Errado (ou A, B, C... = alternativa), Enter = próxima.
 function aoPressionarTecla(evento) {
-  if (contaAberta.value) return; // digitando usuário e senha
+  if (entrando.value) return; // digitando usuário e senha
   if (evento.ctrlKey || evento.metaKey || evento.altKey) return; // não atrapalha atalhos do navegador
   const tecla = evento.key.toLowerCase();
 
@@ -113,136 +128,124 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main class="pagina">
-    <header class="cabecalho" :class="{ 'nao-imprimir': etapa === 'imprimindo' }">
-      <div>
-        <h1>Questões</h1>
-        <p v-if="concurso && etapa !== 'escolhendo-concurso'" class="detalhe nome-concurso">
-          {{ concurso.nome }}
-        </p>
-      </div>
-      <div class="lado-direito">
-        <PlacarSessao
-          v-if="emSessao && !contaAberta"
-          :acertos="acertos"
-          :erros="erros"
-        />
-        <button
-          v-if="!contaAberta"
-          type="button"
-          class="botao-secundario botao-conta"
-          :title="usuario ? 'Conta e sincronização' : 'Entrar para sincronizar o progresso'"
-          @click="contaAberta = true"
-        >
-          {{ rotuloConta }}
-        </button>
-      </div>
-    </header>
+  <BarraSuperior
+    :logado="!!usuario"
+    :sincronizacao="sincronizacao"
+    :entrando="entrando"
+    @entrar="entrando = true"
+    @sair="sair"
+  />
 
-    <TelaConta
-      v-if="contaAberta"
-      :sincronizacao="sincronizacao"
-      @voltar="contaAberta = false"
-      @sincronizar="sincronizarAgora"
-    />
+  <main class="pagina">
+    <TelaLogin v-if="entrando" @voltar="entrando = false" />
+
+    <header
+      v-else-if="(concurso && etapa !== 'escolhendo-concurso') || emSessao"
+      class="cabecalho"
+      :class="{ 'nao-imprimir': etapa === 'imprimindo' }"
+    >
+      <p class="nome-concurso">{{ concurso?.nome }}</p>
+      <PlacarSessao v-if="emSessao" :acertos="acertos" :erros="erros" />
+    </header>
 
     <!-- Cada bloco abaixo corresponde a uma etapa do questionário -->
 
-    <p v-else-if="etapa === 'carregando'" class="aviso">Carregando questões…</p>
+    <template v-if="!entrando">
+      <p v-if="etapa === 'carregando'" class="aviso">Carregando questões…</p>
 
-    <section v-else-if="etapa === 'erro'" class="aviso erro">
-      <p>Não foi possível carregar as questões.</p>
-      <p class="detalhe">{{ mensagemErro }}</p>
-      <div class="acoes">
-        <button type="button" class="botao-principal" @click="carregar">Tentar de novo</button>
-        <button
-          v-if="podeTrocarConcurso"
-          type="button"
-          class="botao-secundario"
-          @click="trocarConcurso"
-        >
-          Trocar concurso
+      <section v-else-if="etapa === 'erro'" class="aviso erro">
+        <p>Não foi possível carregar as questões.</p>
+        <p class="detalhe">{{ mensagemErro }}</p>
+        <div class="acoes">
+          <button type="button" class="botao-principal" @click="carregar">Tentar de novo</button>
+          <button
+            v-if="podeTrocarConcurso"
+            type="button"
+            class="botao-secundario"
+            @click="trocarConcurso"
+          >
+            Trocar concurso
+          </button>
+        </div>
+      </section>
+
+      <EscolhaConcurso
+        v-else-if="etapa === 'escolhendo-concurso'"
+        :concursos="concursos"
+        :id-atual="concurso?.id ?? null"
+        @escolher="abrirConcurso"
+      />
+
+      <EscolhaDisciplina
+        v-else-if="etapa === 'escolhendo'"
+        :pode-trocar-concurso="podeTrocarConcurso"
+        :grupos="opcoesDeEstudo"
+        :total-geral="todasQuestoes.length"
+        :total-respondidas="totalRespondidas"
+        :total-simulado="totalSimulado"
+        v-model:modo="modoEscolha"
+        @escolher="iniciar"
+        @imprimir="abrirImpressao"
+        @apagar-historico="apagarHistorico"
+        @trocar-concurso="trocarConcurso"
+      />
+
+      <CadernoImpressao
+        v-else-if="etapa === 'imprimindo' && caderno"
+        :concurso="concurso"
+        :caderno="caderno"
+        :topicos="topicos"
+        :topicos-por-id="topicosPorId"
+        :rotulo="rotuloDe(caderno.idTopico)"
+        :maximo="MAXIMO_NO_CADERNO"
+        @sortear="sortearCaderno"
+        @voltar="trocarDisciplina"
+      />
+
+      <section v-else-if="etapa === 'vazio'" class="aviso">
+        <p>Nenhuma questão cadastrada para {{ rotuloFiltro }}.</p>
+        <button type="button" class="botao-principal" @click="trocarDisciplina">
+          Escolher outra disciplina
         </button>
-      </div>
-    </section>
+      </section>
 
-    <EscolhaConcurso
-      v-else-if="etapa === 'escolhendo-concurso'"
-      :concursos="concursos"
-      :id-atual="concurso?.id ?? null"
-      @escolher="abrirConcurso"
-    />
+      <template v-else-if="etapa === 'respondendo' || etapa === 'corrigida'">
+        <div class="barra-sessao">
+          <p class="progresso">
+            Questão {{ indiceAtual + 1 }} de {{ questoes.length }} · {{ rotuloFiltro }}
+          </p>
+          <button type="button" class="botao-link" @click="trocarDisciplina">
+            Trocar disciplina
+          </button>
+        </div>
 
-    <EscolhaDisciplina
-      v-else-if="etapa === 'escolhendo'"
-      :pode-trocar-concurso="podeTrocarConcurso"
-      :grupos="opcoesDeEstudo"
-      :total-geral="todasQuestoes.length"
-      :total-respondidas="totalRespondidas"
-      :total-simulado="totalSimulado"
-      v-model:modo="modoEscolha"
-      @escolher="iniciar"
-      @imprimir="abrirImpressao"
-      @apagar-historico="apagarHistorico"
-      @trocar-concurso="trocarConcurso"
-    />
-
-    <CadernoImpressao
-      v-else-if="etapa === 'imprimindo' && caderno"
-      :concurso="concurso"
-      :caderno="caderno"
-      :topicos="topicos"
-      :topicos-por-id="topicosPorId"
-      :rotulo="rotuloDe(caderno.idTopico)"
-      :maximo="MAXIMO_NO_CADERNO"
-      @sortear="sortearCaderno"
-      @voltar="trocarDisciplina"
-    />
-
-    <section v-else-if="etapa === 'vazio'" class="aviso">
-      <p>Nenhuma questão cadastrada para {{ rotuloFiltro }}.</p>
-      <button type="button" class="botao-principal" @click="trocarDisciplina">
-        Escolher outra disciplina
-      </button>
-    </section>
-
-    <template v-else-if="etapa === 'respondendo' || etapa === 'corrigida'">
-      <div class="barra-sessao">
-        <p class="progresso">
-          Questão {{ indiceAtual + 1 }} de {{ questoes.length }} · {{ rotuloFiltro }}
+        <p v-if="respondidasNaSessao > 0" class="detalhe historico">
+          Você já respondeu {{ respondidasNaSessao }} de {{ questoes.length }} questões.
+          {{
+            respondidasNaSessao < questoes.length
+              ? "As ainda não respondidas aparecem primeiro."
+              : "As respondidas menos vezes aparecem primeiro."
+          }}
         </p>
-        <button type="button" class="botao-link" @click="trocarDisciplina">
-          Trocar disciplina
-        </button>
-      </div>
 
-      <p v-if="respondidasNaSessao > 0" class="detalhe historico">
-        Você já respondeu {{ respondidasNaSessao }} de {{ questoes.length }} questões.
-        {{
-          respondidasNaSessao < questoes.length
-            ? "As ainda não respondidas aparecem primeiro."
-            : "As respondidas menos vezes aparecem primeiro."
-        }}
-      </p>
+        <QuestaoItem
+          :questao="questaoAtual"
+          :topico="topicoAtual"
+          :historico="historicoQuestaoAtual"
+          :resposta-dada="respostaDada"
+          :bloqueada="etapa === 'corrigida'"
+          @responder="responder"
+        />
 
-      <QuestaoItem
-        :questao="questaoAtual"
-        :topico="topicoAtual"
-        :historico="historicoQuestaoAtual"
-        :resposta-dada="respostaDada"
-        :bloqueada="etapa === 'corrigida'"
-        @responder="responder"
-      />
-
-      <CriticaQuestao
-        v-if="etapa === 'corrigida'"
-        :acertou="acertou"
-        :gabarito="questaoAtual.gabarito"
-        :multipla-escolha="multiplaEscolha"
-        :comentario="questaoAtual.comentario"
-        :eh-ultima-questao="ehUltimaQuestao"
-        @proxima="proxima"
-      />
+        <CriticaQuestao
+          v-if="etapa === 'corrigida'"
+          :acertou="acertou"
+          :gabarito="questaoAtual.gabarito"
+          :multipla-escolha="multiplaEscolha"
+          :comentario="questaoAtual.comentario"
+          :eh-ultima-questao="ehUltimaQuestao"
+          @proxima="proxima"
+        />
     </template>
 
     <section v-else-if="etapa === 'fim'" class="aviso fim">
@@ -259,5 +262,10 @@ onUnmounted(() => {
         </button>
       </div>
     </section>
+    </template>
   </main>
+
+  <Transition name="aviso-rodape">
+    <p v-if="aviso" class="aviso-rodape" :class="aviso.tipo" role="status" aria-live="polite">{{ aviso.texto }}</p>
+  </Transition>
 </template>
